@@ -62,6 +62,13 @@ Raccourcis clavier : `N` pour ajouter une opportunité, `Ctrl+S` pour sauvegarde
 - **Onglet Stats** : taux de réponse, entretiens, offres et délai moyen de réponse, par secteur, par version de CV et par source. En dessous de 5 candidatures, le taux est marqué `*` (trop peu pour conclure).
 - **Fiche d'entretien** : bouton « 📝 Fiche d'entretien » dans l'opportunité (date, format, pitch, recherche entreprise, points forts, questions probables, questions à poser, checklist, bilan). Un entretien dans les 3 jours apparaît dans « À faire ».
 
+## Filtrer et trier
+
+- **Liste** : clique un titre de colonne pour trier (2e clic = sens inverse). Les cases vides restent toujours en bas. Filtres : secteur, piste, pays, étape (dont « En cours » et « Clôturées »), plus la recherche.
+- **Réseau** : filtres par entreprise et par relance (à relancer, prévue plus tard, sans relance prévue), tri par prochaine relance, nom, entreprise, ancienneté du dernier échange ou nombre d'échanges.
+- « Dernier échange : le plus ancien » met en haut les contacts jamais relancés puis ceux qui refroidissent.
+- Le tri choisi est retenu dans le navigateur ; les filtres repartent à zéro à chaque ouverture, pour ne jamais te faire croire qu'une fiche a disparu. Le compteur indique « X sur Y » quand un filtre est actif.
+
 ## Sauvegardes
 
 - La pastille en haut à droite indique où sont tes données (vert = fichier lié).
