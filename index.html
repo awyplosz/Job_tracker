@@ -34,6 +34,7 @@ h1{font-size:16px;margin:0}
 .tabs button.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
 .actions{margin-left:auto;display:flex;gap:8px;align-items:center;position:relative}
 .btn{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:8px 14px;border-radius:9px;font-weight:500;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:disabled{opacity:.45;cursor:default}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.primary:hover{filter:brightness(1.08)}
@@ -104,6 +105,13 @@ tbody tr{cursor:pointer} tbody tr:hover{background:var(--surface2)}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .toolbar input,.toolbar select{font:inherit;padding:8px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text)}
 .toolbar input{flex:1;min-width:200px}
+.toolbar label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable:hover{color:var(--text)}
+th.sortable .arr{color:var(--accent);font-size:10px;margin-left:3px}
+th.sortable:not(.on) .arr{opacity:0}
+th.sortable:not(.on):hover .arr{opacity:.4}
+.count-line{display:flex;align-items:center;gap:8px;margin:-6px 0 10px}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
 .ccard{cursor:pointer;display:flex;flex-direction:column;gap:10px}
 .ccard:hover{border-color:var(--accent)}
@@ -354,7 +362,11 @@ const mergeMsg = r => r.changedLocal ? 'Fusion : ' + [r.added && `${r.added} ajo
 setDb(loadLocal());
 let view = (() => { try { return localStorage.getItem('jt-view') || 'dash'; } catch(e){ return 'dash'; } })();
 let fileHandle = null, pendingHandle = null, fileState = 'none', lastWrite = 0, saveTimer = null;
-let listFilter = {q:'', sector:'', track:'', country:'', stage:''}, contactQ = '';
+let listFilter = {q:'', sector:'', track:'', country:'', stage:''}, contactFilter = {q:'', company:'', follow:''};
+// Le tri choisi est retenu dans ce navigateur (pas les filtres : une liste filtrée oubliée fait croire à des fiches perdues)
+const uiGet = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch(e){ return def; } };
+const uiSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
+let listSort = uiGet('jt-sort-list', {key:'nextActionDate', dir:1}), contactSort = uiGet('jt-sort-contacts', 'follow');
 const FS_OK = 'showOpenFilePicker' in window;
 
 // Mode Firefox / Safari (pas d'accès direct aux fichiers) :
@@ -547,6 +559,15 @@ function dashHTML(){
     </div>`;
 }
 
+// Tri générique : les valeurs vides restent toujours en bas, quel que soit le sens
+const collator = new Intl.Collator('fr', {sensitivity:'base', numeric:true});
+function sortBy(rows, keyFn, dir = 1){
+  const empty = v => v === '' || v === null || v === undefined;
+  return rows.map(r => [keyFn(r), r]).sort(([a], [b]) => {
+    if (empty(a) || empty(b)) return empty(a) - empty(b);
+    return dir * (typeof a === 'number' ? a - b : collator.compare(a, b));
+  }).map(x => x[1]);
+}
 function sortOpps(a, b){
   const da = a.nextActionDate || '9999', dbb = b.nextActionDate || '9999';
   return da.localeCompare(dbb) || (b.createdAt || '').localeCompare(a.createdAt || '');
@@ -566,6 +587,18 @@ function kanbanHTML(){
   }).join('')}</div>`;
 }
 
+const LIST_COLS = [
+  ['company', 'Entreprise', o => o.company],
+  ['role', 'Poste', o => o.role],
+  ['track', 'Piste', o => trackOf(o.track)?.label || ''],
+  ['sector', 'Secteur', o => o.sector || ''],
+  ['country', 'Pays', o => (o.country || '').trim()],
+  ['stage', 'Étape', o => STAGES.findIndex(s => s.id === o.stage)],
+  ['appliedAt', 'Candidature', o => o.appliedAt || ''],
+  ['cvVersion', 'CV', o => o.cvVersion || ''],
+  ['nextActionDate', 'Prochaine action', o => o.nextActionDate || ''],
+];
+const listFiltered = () => Object.entries(listFilter).some(([k, v]) => v);
 function listHTML(){
   const so = Object.keys(SECTORS).map(s => `<option ${s === listFilter.sector ? 'selected' : ''}>${esc(s)}</option>`).join('');
   const st = STAGES.map(s => `<option value="${s.id}" ${s.id === listFilter.stage ? 'selected' : ''}>${s.label}</option>`).join('');
@@ -575,35 +608,63 @@ function listHTML(){
     <select id="fSector"><option value="">Tous les secteurs</option>${so}</select>
     <select id="fTrack"><option value="">Toutes les pistes</option>${tr}</select>
     <select id="fCountry"><option value="">Tous les pays</option>${co}</select>
-    <select id="fStage"><option value="">Toutes les étapes</option>${st}</select></div>
+    <select id="fStage"><option value="">Toutes les étapes</option><option value="#open" ${listFilter.stage === '#open' ? 'selected' : ''}>En cours</option><option value="#closed" ${listFilter.stage === '#closed' ? 'selected' : ''}>Clôturées</option>${st}</select>
+    <button class="btn" data-act="reset-list" ${listFiltered() ? '' : 'disabled'}>Réinitialiser</button></div>
     <div class="panel tablewrap" id="listBody">${listBody()}</div>`;
 }
 function listBody(){
   const q = listFilter.q.toLowerCase();
-  const rows = db.opportunities.filter(o =>
+  const base = db.opportunities.filter(o =>
     (!listFilter.sector || o.sector === listFilter.sector) && (!listFilter.track || o.track === listFilter.track) &&
-    (!listFilter.country || (o.country || '').trim() === listFilter.country) && (!listFilter.stage || o.stage === listFilter.stage) &&
-    (!q || [o.company, o.role, o.notes, o.nextAction, o.cvVersion, o.country, trackOf(o.track)?.label].join(' ').toLowerCase().includes(q))).sort(sortOpps);
-  if (!rows.length) return '<p class="muted" style="padding:12px">Aucun résultat.</p>';
-  return `<table><thead><tr><th>Entreprise</th><th>Poste</th><th>Piste</th><th>Secteur</th><th>Pays</th><th>Étape</th><th>Candidature</th><th>CV</th><th>Prochaine action</th><th></th></tr></thead><tbody>
+    (!listFilter.country || (o.country || '').trim() === listFilter.country) && (!listFilter.stage || (listFilter.stage === '#open' ? !isClosed(o) : listFilter.stage === '#closed' ? isClosed(o) : o.stage === listFilter.stage)) &&
+    (!q || [o.company, o.role, o.notes, o.nextAction, o.cvVersion, o.country, trackOf(o.track)?.label].join(' ').toLowerCase().includes(q)));
+  const col = LIST_COLS.find(c => c[0] === listSort.key) || LIST_COLS[8];
+  const rows = sortBy(base.sort(sortOpps), col[2], listSort.dir);
+  if (!rows.length) return `<p class="muted" style="padding:12px">Aucun résultat${listFiltered() ? ' avec ces filtres' : ''}.</p>`;
+  const th = ([k, label]) => `<th class="sortable ${k === col[0] ? 'on' : ''}" data-sort="${k}" title="Trier par ${esc(label.toLowerCase())}">${label}<span class="arr">${k === col[0] && listSort.dir < 0 ? '▼' : '▲'}</span></th>`;
+  return `<table><thead><tr>${LIST_COLS.map(th).join('')}<th></th></tr></thead><tbody>
     ${rows.map(o => `<tr data-open-opp="${o.id}"><td><strong>${esc(o.company)}</strong></td><td>${esc(o.role)}</td><td>${trackChip(o.track) || '<span class="muted">–</span>'}</td><td>${sectorChip(o.sector)}</td><td>${o.country ? esc(o.country) : '<span class="muted">–</span>'}</td>
       <td><span class="pill" style="background:${stageOf(o.stage).color}">${stageOf(o.stage).label}</span></td><td>${fmt(o.appliedAt) || '<span class="muted">–</span>'}</td>
       <td>${o.cvVersion ? esc(o.cvVersion) : '<span class="muted">–</span>'}</td>
       <td>${o.nextAction ? esc(o.nextAction) + ' ' : ''}${dueBadge(o.nextActionDate)}</td>
       <td>${safeUrl(o.url) ? `<a href="${esc(o.url)}" target="_blank" rel="noopener" class="btn small">Offre ↗</a>` : ''}</td></tr>`).join('')}</tbody></table>
-    <p class="muted small" style="padding:8px 10px 0">${rows.length} opportunité(s)</p>`;
+    <p class="muted small" style="padding:8px 10px 0">${rows.length === db.opportunities.length ? `${rows.length} opportunité(s)` : `${rows.length} sur ${db.opportunities.length} opportunités`} · clique un titre de colonne pour trier</p>`;
 }
 
+const CONTACT_SORTS = [
+  ['follow', 'Prochaine relance', cs => sortBy(cs, c => c.nextFollowUp || '')],
+  ['name', 'Nom (A → Z)', cs => sortBy(cs, c => c.name || '')],
+  ['company', 'Entreprise (A → Z)', cs => sortBy(cs, c => (c.company || '').trim())],
+  ['cold', 'Dernier échange : le plus ancien', cs => sortBy(cs, c => lastInteraction(c) || '0000')], // jamais contacté = tout en haut
+  ['recent', 'Dernier échange : le plus récent', cs => sortBy(cs, c => lastInteraction(c) || '', -1)],
+  ['count', "Nombre d'échanges", cs => sortBy(cs, c => (c.interactions || []).length, -1)],
+];
+const FOLLOW_FILTERS = [['', 'Toutes les relances'], ['due', 'À relancer (aujourd\'hui ou en retard)'], ['planned', 'Relance prévue plus tard'], ['none', 'Sans relance prévue']];
+const contactFiltered = () => !!(contactFilter.q || contactFilter.company || contactFilter.follow);
 function contactsHTML(){
-  return `<div class="toolbar"><input id="cq" placeholder="Rechercher un nom, une entreprise…" value="${esc(contactQ)}">
+  if (!db.contacts.length) return `<div id="contactBody">${contactsBody()}</div>`;
+  const companies = [...new Set(db.contacts.map(c => (c.company || '').trim()).filter(Boolean))].sort(collator.compare);
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+  return `<div class="toolbar"><input id="cq" placeholder="Rechercher un nom, une entreprise, un numéro…" value="${esc(contactFilter.q)}">
+    <select id="cCompany">${opt('', 'Toutes les entreprises', contactFilter.company)}${companies.map(c => opt(c, c, contactFilter.company)).join('')}</select>
+    <select id="cFollow">${FOLLOW_FILTERS.map(([v, l]) => opt(v, l, contactFilter.follow)).join('')}</select>
+    <label>Trier <select id="cSort">${CONTACT_SORTS.map(([v, l]) => opt(v, l, contactSort)).join('')}</select></label>
+    <button class="btn" data-act="reset-contacts" ${contactFiltered() ? '' : 'disabled'}>Réinitialiser</button>
     <button class="btn primary" data-act="new-contact">+ Contact</button></div><div id="contactBody">${contactsBody()}</div>`;
 }
 function contactsBody(){
-  const q = contactQ.toLowerCase();
-  const cs = db.contacts.filter(c => !q || [c.name, c.company, c.role, c.notes, c.phone, c.email].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (a.nextFollowUp || '9999').localeCompare(b.nextFollowUp || '9999') || (a.name || '').localeCompare(b.name || ''));
+  const q = contactFilter.q.toLowerCase(), f = contactFilter.follow;
+  const filtered = db.contacts.filter(c => {
+    const d = daysFrom(c.nextFollowUp);
+    return (!q || [c.name, c.company, c.role, c.notes, c.phone, c.email].join(' ').toLowerCase().includes(q)) &&
+      (!contactFilter.company || (c.company || '').trim() === contactFilter.company) &&
+      (!f || (f === 'due' ? d !== null && d <= 0 : f === 'planned' ? d !== null && d > 0 : d === null));
+  });
+  const cs = (CONTACT_SORTS.find(x => x[0] === contactSort) || CONTACT_SORTS[0])[2](sortBy(filtered, c => c.name || ''));
+  if (db.contacts.length && !cs.length) return `<p class="muted">Aucun contact avec ces filtres.</p>`;
   if (!cs.length) return `<div class="panel empty"><div class="big">🤝</div><h2>Ton réseau</h2><p class="muted">Ajoute les personnes à contacter : alumni, ingénieurs en poste, anciens encadrants. Note chaque échange pour suivre ton objectif hebdo.</p><div class="row-c"><button class="btn primary" data-act="new-contact">+ Premier contact</button></div></div>`;
-  return `<div class="cgrid">${cs.map(c => {
+  const countLine = db.contacts.length ? `<div class="count-line muted small">${cs.length === db.contacts.length ? `${cs.length} contact(s)` : `${cs.length} sur ${db.contacts.length} contacts`}</div>` : '';
+  return countLine + `<div class="cgrid">${cs.map(c => {
     const o = db.opportunities.find(x => x.id === c.opportunityId);
     return `<div class="panel ccard" data-open-contact="${c.id}">
       <div class="ch">${avatar(c)}<div class="grow"><div class="cn">${esc(c.name)}</div><div class="muted small">${esc([c.role, c.company].filter(Boolean).join(' · '))}</div></div>${dueBadge(c.nextFollowUp)}</div>
@@ -866,16 +927,29 @@ $('#importInput').onchange = async e => {
   render(); toast(mergeMsg(r) + (!FS_OK && r.fileBehind ? ' · Ctrl+S pour mettre le fichier à jour' : ''));
 };
 
+// Active/désactive « Réinitialiser » pendant la frappe (sans redessiner la barre, pour garder le curseur)
+function syncReset(){
+  const a = $('[data-act="reset-list"]'), b = $('[data-act="reset-contacts"]');
+  if (a) a.disabled = !listFiltered(); if (b) b.disabled = !contactFiltered();
+}
 // Délégation d'événements : un seul écouteur pour tous les éléments de la vue
 const V = $('#view');
 V.addEventListener('click', e => {
   if (e.target.closest('a')) return;
+  const sortTh = e.target.closest('[data-sort]');
+  if (sortTh){
+    const k = sortTh.dataset.sort;
+    listSort = listSort.key === k ? {key:k, dir:-listSort.dir} : {key:k, dir:1};
+    uiSet('jt-sort-list', listSort); $('#listBody').innerHTML = listBody(); return;
+  }
   const act = e.target.closest('[data-act]');
   if (act){
     e.stopPropagation();
     if (act.dataset.act === 'new-opp') openOpp();
     if (act.dataset.act === 'new-contact') openContact();
     if (act.dataset.act === 'demo') loadDemo();
+    if (act.dataset.act === 'reset-list'){ listFilter = {q:'', sector:'', track:'', country:'', stage:''}; render(); }
+    if (act.dataset.act === 'reset-contacts'){ contactFilter = {q:'', company:'', follow:''}; render(); }
     if (act.dataset.act === 'ping'){
       const c = db.contacts.find(x => x.id === act.dataset.id);
       if (c && !c.interactions.includes(today())){ c.interactions.push(today()); persist(); toast(`Échange avec ${c.name} noté`); }
@@ -888,14 +962,17 @@ V.addEventListener('click', e => {
   const c = e.target.closest('[data-open-contact]'); if (c) return openContact(c.dataset.openContact);
 });
 V.addEventListener('input', e => {
-  if (e.target.id === 'q'){ listFilter.q = e.target.value; $('#listBody').innerHTML = listBody(); }
-  if (e.target.id === 'cq'){ contactQ = e.target.value; $('#contactBody').innerHTML = contactsBody(); }
+  if (e.target.id === 'q'){ listFilter.q = e.target.value; $('#listBody').innerHTML = listBody(); syncReset(); }
+  if (e.target.id === 'cq'){ contactFilter.q = e.target.value; $('#contactBody').innerHTML = contactsBody(); syncReset(); }
 });
 V.addEventListener('change', e => {
-  if (e.target.id === 'fSector'){ listFilter.sector = e.target.value; $('#listBody').innerHTML = listBody(); }
-  if (e.target.id === 'fTrack'){ listFilter.track = e.target.value; $('#listBody').innerHTML = listBody(); }
-  if (e.target.id === 'fCountry'){ listFilter.country = e.target.value; $('#listBody').innerHTML = listBody(); }
-  if (e.target.id === 'fStage'){ listFilter.stage = e.target.value; $('#listBody').innerHTML = listBody(); }
+  if (e.target.id === 'cCompany'){ contactFilter.company = e.target.value; render(); }
+  if (e.target.id === 'cFollow'){ contactFilter.follow = e.target.value; render(); }
+  if (e.target.id === 'cSort'){ contactSort = e.target.value; uiSet('jt-sort-contacts', contactSort); render(); }
+  if (e.target.id === 'fSector'){ listFilter.sector = e.target.value; render(); }
+  if (e.target.id === 'fTrack'){ listFilter.track = e.target.value; render(); }
+  if (e.target.id === 'fCountry'){ listFilter.country = e.target.value; render(); }
+  if (e.target.id === 'fStage'){ listFilter.stage = e.target.value; render(); }
   if (e.target.dataset.setting){ db.settings[e.target.dataset.setting] = Math.max(1, parseInt(e.target.value) || 1); persist(); }
 });
 // Glisser-déposer du kanban
