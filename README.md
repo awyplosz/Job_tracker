@@ -62,6 +62,17 @@ Raccourcis clavier : `N` pour ajouter une opportunité, `Ctrl+S` pour sauvegarde
 - **Onglet Stats** : taux de réponse, entretiens, offres et délai moyen de réponse, par secteur, par version de CV et par source. En dessous de 5 candidatures, le taux est marqué `*` (trop peu pour conclure).
 - **Fiche d'entretien** : bouton « 📝 Fiche d'entretien » dans l'opportunité (date, format, pitch, recherche entreprise, points forts, questions probables, questions à poser, checklist, bilan). Un entretien dans les 3 jours apparaît dans « À faire ».
 
+## Onglet Entreprises
+
+Les entreprises qui t'intéressent, avec ou sans offre ouverte.
+
+- Fiche : intérêt (★ à ★★★), piste, secteur, pays, site web, page carrières, prochaine étape, date « À revoir le », notes.
+- Les opportunités et contacts s'y rattachent **par le nom de l'entreprise** (sans tenir compte des majuscules, accents et espaces). Renommer l'entreprise renomme aussi ses opportunités et contacts.
+- Une date « À revoir » passée ou du jour apparaît dans « À faire » du tableau de bord.
+- Filtres : intérêt, piste, pays, statut (sans opportunité, opportunité en cours, sans contact, à revoir). Tri : intérêt, nom, date à revoir, nombre d'opportunités, ajout récent.
+- Le bouton « + N depuis mes opportunités / contacts » crée d'un coup les fiches des entreprises déjà citées ailleurs.
+- Supprimer une entreprise ne supprime ni ses opportunités ni ses contacts.
+
 ## Filtrer et trier
 
 - **Liste** : clique un titre de colonne pour trier (2e clic = sens inverse). Les cases vides restent toujours en bas. Filtres : secteur, piste, pays, étape (dont « En cours » et « Clôturées »), plus la recherche.
@@ -92,6 +103,8 @@ Vérifie avec `git status` avant chaque commit.
                                 "qa", "ask", "debrief", "checklist": [{ "t", "done" }] } }],
   "contacts": [{ "id", "name", "company", "role", "email", "phone", "linkedin",
                  "opportunityId", "interactions": ["2026-11-02"], "nextFollowUp", "notes", "updatedAt" }],
+  "companies": [{ "id", "name", "interest": "1|2|3", "track", "sector", "country", "website", "careersUrl",
+                  "nextStep", "nextCheck", "notes", "createdAt", "updatedAt" }],
   "deleted": { "<id d'une fiche supprimée>": "2026-11-20T09:15:00.000Z" }
 }
 ```
