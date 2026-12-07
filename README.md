@@ -66,23 +66,23 @@ Raccourcis clavier : `N` pour ajouter une opportunité, `Ctrl+S` pour sauvegarde
 
 Les entreprises qui t'intéressent, avec ou sans offre ouverte.
 
-- Fiche : intérêt (★ à ★★★), piste, secteur, pays, site web, page carrières, prochaine étape, date « À revoir le », notes.
+- Fiche : intérêt (★ à ★★★), compétence, secteur, pays, site web, page carrières, prochaine étape, date « À revoir le », notes.
 - Les opportunités et contacts s'y rattachent **par le nom de l'entreprise** (sans tenir compte des majuscules, accents et espaces). Renommer l'entreprise renomme aussi ses opportunités et contacts.
 - Une date « À revoir » passée ou du jour apparaît dans « À faire » du tableau de bord.
-- Filtres : intérêt, piste, pays, statut (sans opportunité, opportunité en cours, sans contact, à revoir). Tri : intérêt, nom, date à revoir, nombre d'opportunités, ajout récent.
+- Filtres : intérêt, compétence, pays, statut (sans opportunité, opportunité en cours, sans contact, à revoir). Tri : intérêt, nom, date à revoir, nombre d'opportunités, ajout récent.
 - Le bouton « + N depuis mes opportunités / contacts » crée d'un coup les fiches des entreprises déjà citées ailleurs.
 - Supprimer une entreprise ne supprime ni ses opportunités ni ses contacts.
 
-## Pistes et secteurs personnalisés
+## Compétences et secteurs personnalisés
 
-- Dans une fiche (opportunité ou entreprise), choisis **« + Ajouter une piste… »** ou **« + Ajouter un secteur… »** en bas de la liste : le nouveau choix est créé, sélectionné et enregistré.
-- **Données → Pistes et secteurs…** : ajouter, renommer, changer la couleur ou supprimer **n'importe quel choix, y compris ceux d'origine**. Un bouton « Rétablir les choix d'origine supprimés » les fait revenir.
-- Renommer un secteur renomme aussi les fiches qui l'utilisent. Supprimer une piste ou un secteur vide ce champ dans les fiches concernées (après confirmation).
-- Tes choix sont enregistrés avec tes données et fusionnés entre ordinateurs ; une même piste créée sur deux ordinateurs ne fait pas doublon.
+- Dans une fiche (opportunité ou entreprise), choisis **« + Ajouter une compétence… »** ou **« + Ajouter un secteur… »** en bas de la liste : le nouveau choix est créé, sélectionné et enregistré.
+- **Données → Compétences et secteurs…** : ajouter, renommer, changer la couleur ou supprimer **n'importe quel choix, y compris ceux d'origine**. Un bouton « Rétablir les choix d'origine supprimés » les fait revenir.
+- Renommer un secteur renomme aussi les fiches qui l'utilisent. Supprimer une compétence ou un secteur vide ce champ dans les fiches concernées (après confirmation).
+- Tes choix sont enregistrés avec tes données et fusionnés entre ordinateurs ; une même compétence créée sur deux ordinateurs ne fait pas doublon.
 
 ## Filtrer et trier
 
-- **Liste** : clique un titre de colonne pour trier (2e clic = sens inverse). Les cases vides restent toujours en bas. Filtres : secteur, piste, pays, étape (dont « En cours » et « Clôturées »), plus la recherche.
+- **Liste** : clique un titre de colonne pour trier (2e clic = sens inverse). Les cases vides restent toujours en bas. Filtres : secteur, compétence, pays, étape (dont « En cours » et « Clôturées »), plus la recherche.
 - **Réseau** : filtres par entreprise et par relance (à relancer, prévue plus tard, sans relance prévue), tri par prochaine relance, nom, entreprise, ancienneté du dernier échange ou nombre d'échanges.
 - « Dernier échange : le plus ancien » met en haut les contacts jamais relancés puis ceux qui refroidissent.
 - Le tri choisi est retenu dans le navigateur ; les filtres repartent à zéro à chaque ouverture, pour ne jamais te faire croire qu'une fiche a disparu. Le compteur indique « X sur Y » quand un filtre est actif.
