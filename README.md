@@ -73,6 +73,13 @@ Les entreprises qui t'intéressent, avec ou sans offre ouverte.
 - Le bouton « + N depuis mes opportunités / contacts » crée d'un coup les fiches des entreprises déjà citées ailleurs.
 - Supprimer une entreprise ne supprime ni ses opportunités ni ses contacts.
 
+## Pistes et secteurs personnalisés
+
+- Dans une fiche (opportunité ou entreprise), choisis **« + Ajouter une piste… »** ou **« + Ajouter un secteur… »** en bas de la liste : le nouveau choix est créé, sélectionné et enregistré.
+- **Données → Pistes et secteurs…** : ajouter, renommer, changer la couleur ou supprimer tes choix. Les choix par défaut ne sont pas modifiables.
+- Renommer un secteur renomme aussi les fiches qui l'utilisent. Supprimer une piste ou un secteur vide ce champ dans les fiches concernées (après confirmation).
+- Tes choix sont enregistrés avec tes données et fusionnés entre ordinateurs ; une même piste créée sur deux ordinateurs ne fait pas doublon.
+
 ## Filtrer et trier
 
 - **Liste** : clique un titre de colonne pour trier (2e clic = sens inverse). Les cases vides restent toujours en bas. Filtres : secteur, piste, pays, étape (dont « En cours » et « Clôturées »), plus la recherche.
@@ -105,6 +112,7 @@ Vérifie avec `git status` avant chaque commit.
                  "opportunityId", "interactions": ["2026-11-02"], "nextFollowUp", "notes", "updatedAt" }],
   "companies": [{ "id", "name", "interest": "1|2|3", "track", "sector", "country", "website", "careersUrl",
                   "nextStep", "nextCheck", "notes", "createdAt", "updatedAt" }],
+  "options": [{ "id": "track:photonique", "kind": "track|sector", "label", "color", "createdAt", "updatedAt" }],
   "deleted": { "<id d'une fiche supprimée>": "2026-11-20T09:15:00.000Z" }
 }
 ```

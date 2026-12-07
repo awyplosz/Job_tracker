@@ -119,6 +119,10 @@ th.sortable:not(.on):hover .arr{opacity:.4}
 .ch{display:flex;gap:10px;align-items:center}
 .cn{font-weight:600}
 .cf{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.opt-row{display:flex;align-items:center;gap:8px;padding:5px 0}
+.opt-row input:not([type=color]){font:inherit;padding:6px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);min-width:0}
+.opt-row input[type=color]{width:30px;height:30px;padding:0;border:none;background:none;cursor:pointer}
+.opt-row .dot{width:12px;height:12px;border-radius:50%;margin:0 9px}
 .stars{color:#f59e0b;font-size:13px;letter-spacing:1px}
 .co-av{border-radius:11px}
 .avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;flex:none}
@@ -218,6 +222,31 @@ const TRACKS = [
   {id:'materials', label:'Matériaux',                color:'#7c3aed'},
   {id:'embedded',  label:'Embarqué',                 color:'#0891b2'},
 ];
+// Pistes et secteurs personnalisés : enregistrés dans les données (db.options), donc synchronisés entre ordinateurs.
+// Une piste personnalisée a un identifiant tiré de son nom : créée sur deux ordinateurs, elle ne fait pas doublon.
+const OPTION_COLORS = ['#ea580c','#16a34a','#2563eb','#9333ea','#ca8a04','#0f766e','#be123c','#4f46e5','#65a30d','#0369a1','#c026d3','#57534e'];
+const customOpts = kind => db.options.filter(x => x.kind === kind).sort((a, b) => collator.compare(a.label, b.label));
+const allTracks = () => [...TRACKS, ...customOpts('track').map(x => ({id:x.id, label:x.label, color:x.color, custom:x}))];
+const allSectors = () => { const m = {...SECTORS}; delete m['Autre']; for (const x of customOpts('sector')) m[x.label] = x.color; m['Autre'] = SECTORS['Autre']; return m; }; // « Autre » reste en dernier
+const sectorNames = () => Object.keys(allSectors());
+const kindWord = k => k === 'track' ? 'piste' : 'secteur';
+// Ajoute une piste / un secteur. Renvoie la valeur à enregistrer dans la fiche (id de piste, ou nom de secteur).
+function addOption(kind, label){
+  label = (label || '').trim().replace(/\s+/g, ' '); if (!label) return null;
+  const same = kind === 'track' ? allTracks().find(t => normCo(t.label) === normCo(label)) : sectorNames().find(n => normCo(n) === normCo(label));
+  if (same){ toast(`Ce ${kindWord(kind)} existe déjà`); return kind === 'track' ? same.id : same; }
+  let id = `${kind}:${normCo(label).replace(/[^a-z0-9]+/g, '-')}`;
+  if (db.options.some(x => x.id === id) || TRACKS.some(t => t.id === id)) id += '-' + uid().slice(-4);
+  db.options.push({id, kind, label, color:OPTION_COLORS[db.options.filter(x => x.kind === kind).length % OPTION_COLORS.length], createdAt:today()});
+  persist();
+  return kind === 'track' ? id : label;
+}
+// <select> de piste / secteur, avec « + Ajouter… » en bas et la valeur actuelle conservée même si elle n'existe plus dans la liste
+function optSelect(kind, name, val, emptyLabel){
+  const list = kind === 'track' ? allTracks().map(t => [t.id, t.label]) : sectorNames().map(n => [n, n]);
+  if (val && !list.some(([v]) => v === val)) list.push([val, kind === 'track' ? `${val} (supprimée)` : val]);
+  return `<select name="${name}" data-opt-kind="${kind}">${emptyLabel ? `<option value="">${emptyLabel}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="#new">+ Ajouter ${kind === 'track' ? 'une piste' : 'un secteur'}…</option></select>`;
+}
 const COUNTRIES = ['France','Suisse','Belgique','Allemagne','Pays-Bas','Royaume-Uni','Irlande','Espagne','Italie','Danemark','Suède','Canada','États-Unis'];
 // Entreprises suivies : niveau d'intérêt
 const INTEREST = [{v:'3', label:'Forte', stars:'★★★'}, {v:'2', label:'Moyenne', stars:'★★'}, {v:'1', label:'À explorer', stars:'★'}];
@@ -250,7 +279,7 @@ const knownCompanyNames = () => { // noms distincts (une seule fois « Société
   const m = new Map(); for (const x of [...db.opportunities, ...db.contacts]){ const n = (x.company || '').trim(); if (n && !m.has(normCo(n))) m.set(normCo(n), n); }
   return [...m.values()];
 };
-const trackOf = id => TRACKS.find(t => t.id === id) || null;
+const trackOf = id => allTracks().find(t => t.id === id) || null;
 const countries = () => [...new Set([...db.opportunities.map(o => (o.country || '').trim()).filter(Boolean), ...COUNTRIES])].sort((a, b) => a.localeCompare(b, 'fr'));
 const usedCountries = () => [...new Set(db.opportunities.map(o => (o.country || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
 const stageOf = id => STAGES.find(s => s.id === id) || STAGES[0];
@@ -273,7 +302,7 @@ function dueBadge(date){
   return `<span class="badge ${cls}">${txt}</span>`;
 }
 function ago(date){ const d = daysFrom(date); if (d === null) return 'jamais'; return d === 0 ? "aujourd'hui" : `il y a ${-d} j`; }
-function sectorChip(s){ const c = SECTORS[s] || '#64748b'; return s ? `<span class="chip" style="background:${c}22;color:${c}">${esc(s)}</span>` : ''; }
+function sectorChip(s){ const c = allSectors()[s] || '#64748b'; return s ? `<span class="chip" style="background:${c}22;color:${c}">${esc(s)}</span>` : ''; }
 function trackChip(id){ const t = trackOf(id); return t ? `<span class="chip" style="background:${t.color}22;color:${t.color}">${esc(t.label)}</span>` : ''; }
 const countryChip = c => c ? `<span class="chip cv-chip" title="Pays">📍 ${esc(c)}</span>` : '';
 function avatar(c){
@@ -298,7 +327,7 @@ function download(content, name, type){
    Quand deux versions se rencontrent, on garde pour chaque fiche la plus récente,
    et une fiche supprimée après sa dernière modification reste supprimée.
    ===================================================================== */
-const blank = () => ({version:1, settings:{weeklyApps:5, weeklyNetwork:3}, settingsUpdatedAt:'', opportunities:[], contacts:[], companies:[], deleted:{}});
+const blank = () => ({version:1, settings:{weeklyApps:5, weeklyNetwork:3}, settingsUpdatedAt:'', opportunities:[], contacts:[], companies:[], options:[], deleted:{}});
 function normalize(d){
   d = d && typeof d === 'object' ? d : {};
   return {
@@ -308,6 +337,7 @@ function normalize(d){
     opportunities: Array.isArray(d.opportunities) ? d.opportunities.map(o => ({history:[], ...o})) : [],
     contacts: Array.isArray(d.contacts) ? d.contacts.map(c => ({interactions:[], ...c})) : [],
     companies: Array.isArray(d.companies) ? d.companies.map(c => ({...c})) : [],
+    options: Array.isArray(d.options) ? d.options.filter(x => x && x.id && x.label).map(x => ({...x})) : [],
   };
 }
 function loadLocal(){ try { return normalize(JSON.parse(localStorage.getItem(LS_KEY))); } catch(e){ return blank(); } }
@@ -316,7 +346,7 @@ function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } 
 // JSON à clés triées : deux fiches identiques donnent toujours le même texte, quel que soit l'ordre des champs
 const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : v);
 const bare = r => { const {updatedAt, ...rest} = r; return canon(rest); };
-const records = d => [...d.opportunities, ...d.contacts, ...d.companies];
+const records = d => [...d.opportunities, ...d.contacts, ...d.companies, ...d.options];
 const fingerprint = d => canon([d.settings, records(d).slice().sort((a, b) => a.id < b.id ? -1 : 1), d.deleted]);
 
 // Fusion de deux versions des données : a = navigateur, b = fichier.
@@ -344,7 +374,7 @@ function mergeDocs(a, b){
   return {
     version: 1, updatedAt: [a.updatedAt, b.updatedAt].filter(Boolean).sort().pop() || null,
     settings: sb ? {...b.settings} : a.settings, settingsUpdatedAt: sb ? b.settingsUpdatedAt : a.settingsUpdatedAt,
-    opportunities: mergeList('opportunities'), contacts: mergeList('contacts'), companies: mergeList('companies'), deleted,
+    opportunities: mergeList('opportunities'), contacts: mergeList('contacts'), companies: mergeList('companies'), options: mergeList('options'), deleted,
   };
 }
 
@@ -562,7 +592,7 @@ function dashHTML(){
   const counts = STAGES.map(st => ops.filter(o => o.stage === st.id).length);
   const max = Math.max(1, ...counts);
   const funnel = STAGES.map((st, i) => `<div class="funnel-row"><span>${st.label}</span><div class="funnel-bar"><div style="width:${100 * counts[i] / max}%;background:${st.color}"></div></div><strong>${counts[i]}</strong></div>`).join('');
-  const sectorRows = Object.keys(SECTORS).map(sec => {
+  const sectorRows = sectorNames().map(sec => {
     const so = ops.filter(o => o.sector === sec); if (!so.length) return '';
     const ap = so.filter(o => o.appliedAt), rp = ap.filter(hasResponse);
     return `<tr style="cursor:default"><td>${sectorChip(sec)}</td><td>${so.length}</td><td>${ap.length}</td><td>${rp.length}</td><td>${ap.length ? Math.round(100 * rp.length / ap.length) + ' %' : '–'}</td></tr>`;
@@ -623,9 +653,9 @@ const LIST_COLS = [
 ];
 const listFiltered = () => Object.entries(listFilter).some(([k, v]) => v);
 function listHTML(){
-  const so = Object.keys(SECTORS).map(s => `<option ${s === listFilter.sector ? 'selected' : ''}>${esc(s)}</option>`).join('');
+  const so = sectorNames().map(s => `<option ${s === listFilter.sector ? 'selected' : ''}>${esc(s)}</option>`).join('');
   const st = STAGES.map(s => `<option value="${s.id}" ${s.id === listFilter.stage ? 'selected' : ''}>${s.label}</option>`).join('');
-  const tr = TRACKS.map(t => `<option value="${t.id}" ${t.id === listFilter.track ? 'selected' : ''}>${esc(t.label)}</option>`).join('');
+  const tr = allTracks().map(t => `<option value="${t.id}" ${t.id === listFilter.track ? 'selected' : ''}>${esc(t.label)}</option>`).join('');
   const co = usedCountries().map(c => `<option ${c === listFilter.country ? 'selected' : ''}>${esc(c)}</option>`).join('');
   return `<div class="toolbar"><input id="q" placeholder="Rechercher une entreprise, un poste, une note…" value="${esc(listFilter.q)}">
     <select id="fSector"><option value="">Tous les secteurs</option>${so}</select>
@@ -719,7 +749,7 @@ function companiesHTML(){
   const countriesUsed = [...new Set(db.companies.map(c => (c.country || '').trim()).filter(Boolean))].sort(collator.compare);
   return `<div class="toolbar"><input id="coq" placeholder="Rechercher une entreprise, une note…" value="${esc(companyFilter.q)}">
     <select id="coInterest">${opt('', 'Tout intérêt', companyFilter.interest)}${INTEREST.map(i => opt(i.v, `${i.stars} ${i.label}`, companyFilter.interest)).join('')}</select>
-    <select id="coTrack">${opt('', 'Toutes les pistes', companyFilter.track)}${TRACKS.map(t => opt(t.id, t.label, companyFilter.track)).join('')}</select>
+    <select id="coTrack">${opt('', 'Toutes les pistes', companyFilter.track)}${allTracks().map(t => opt(t.id, t.label, companyFilter.track)).join('')}</select>
     <select id="coCountry">${opt('', 'Tous les pays', companyFilter.country)}${countriesUsed.map(c => opt(c, c, companyFilter.country)).join('')}</select>
     <select id="coStatus">${COMPANY_STATUS.map(([v, l]) => opt(v, l, companyFilter.status)).join('')}</select>
     <label>Trier <select id="coSort">${COMPANY_SORTS.map(([v, l]) => opt(v, l, companySort)).join('')}</select></label>
@@ -778,8 +808,8 @@ function statsHTML(){
   const ops = db.opportunities;
   if (!ops.length) return `<div class="panel empty"><div class="big">📊</div><h2>Stats</h2><p class="muted">Ajoute des opportunités et des dates de candidature : tu verras ici où tombent tes réponses.</p></div>`;
   const group = (list, keyFn) => { const m = new Map(); list.forEach(o => { const k = keyFn(o); if (!m.has(k)) m.set(k, []); m.get(k).push(o); }); return m; };
-  const sectorRows = Object.keys(SECTORS).filter(s => ops.some(o => o.sector === s)).map(s => ({...statRow(s, ops.filter(o => o.sector === s)), html:sectorChip(s)}));
-  const trackRows = [...TRACKS.filter(t => ops.some(o => o.track === t.id)).map(t => ({...statRow(t.label, ops.filter(o => o.track === t.id)), html:trackChip(t.id)})),
+  const sectorRows = sectorNames().filter(s => ops.some(o => o.sector === s)).map(s => ({...statRow(s, ops.filter(o => o.sector === s)), html:sectorChip(s)}));
+  const trackRows = [...allTracks().filter(t => ops.some(o => o.track === t.id)).map(t => ({...statRow(t.label, ops.filter(o => o.track === t.id)), html:trackChip(t.id)})),
     ...(ops.some(o => !trackOf(o.track)) ? [statRow('Non renseignée', ops.filter(o => !trackOf(o.track)))] : [])];
   const countryRows = [...group(ops, o => (o.country || '').trim() || 'Non renseigné')].map(([k, v]) => statRow(k, v)).sort((a, b) => b.ap - a.ap || b.n - a.n);
   const cvRows = [...group(ops.filter(o => o.appliedAt), o => (o.cvVersion || '').trim() || 'Non renseignée')].map(([k, v]) => statRow(k, v)).sort((a, b) => b.ap - a.ap);
@@ -800,13 +830,13 @@ function statsHTML(){
    ===================================================================== */
 const fld = (label, input, cls = '') => `<label class="f ${cls}">${label}${input}</label>`;
 const sel = (name, options, val) => `<select name="${name}">${options.map(o => `<option ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-function openModal(html){ $('#modal').innerHTML = html; $('#modalBg').classList.remove('hidden'); setTimeout(() => $('#modal [autofocus]')?.focus(), 30); }
+function openModal(html){ const m = $('#modal'); m.onclick = m.onchange = m.onkeydown = null; m.innerHTML = html; $('#modalBg').classList.remove('hidden'); setTimeout(() => $('#modal [autofocus]')?.focus(), 30); }
 function closeModal(){ $('#modalBg').classList.add('hidden'); $('#modal').innerHTML = ''; }
 function formData(f){ const d = Object.fromEntries(new FormData(f)); for (const k in d) d[k] = String(d[k]).trim(); return d; }
 
 function openOpp(id, preset = {}){
   const o = id ? db.opportunities.find(x => x.id === id) : null; if (id && !o) return;
-  const v = o || {stage:'repere', sector:Object.keys(SECTORS)[0], source:SOURCES[0], ...preset};
+  const v = o || {stage:'repere', sector:sectorNames()[0], source:SOURCES[0], ...preset};
   const linked = o ? db.contacts.filter(c => c.opportunityId === o.id) : [];
   openModal(`<form id="oppForm" autocomplete="off">
     <div class="m-head"><h2>${o ? esc(o.company) : 'Nouvelle opportunité'}</h2><button type="button" class="icon" data-close aria-label="Fermer">×</button></div>
@@ -814,9 +844,9 @@ function openOpp(id, preset = {}){
       ${fld('Entreprise *', `<input name="company" required autofocus list="oppCoList" value="${esc(v.company)}"><datalist id="oppCoList">${db.companies.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`)}
       ${fld('Poste *', `<input name="role" required value="${esc(v.role)}">`)}
       ${fld("Lien de l'offre", `<input name="url" type="url" placeholder="https://…" value="${esc(v.url)}">`, 'full')}
-      ${fld('Piste', `<select name="track"><option value="">— Non renseignée —</option>${TRACKS.map(t => `<option value="${t.id}" ${t.id === v.track ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`)}
+      ${fld('Piste', optSelect('track', 'track', v.track, '— Non renseignée —'))}
       ${fld('Pays', `<input name="country" list="countryList" placeholder="ex : France" value="${esc(v.country)}"><datalist id="countryList">${countries().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`)}
-      ${fld('Secteur', sel('sector', Object.keys(SECTORS), v.sector))}
+      ${fld('Secteur', optSelect('sector', 'sector', v.sector, '— Non renseigné —'))}
       ${fld('Source', sel('source', SOURCES, v.source))}
       ${fld('Étape', `<select name="stage">${STAGES.map(s => `<option value="${s.id}" ${s.id === v.stage ? 'selected' : ''}>${s.label}</option>`).join('')}</select>`)}
       ${fld('Date de candidature', `<input type="date" name="appliedAt" value="${esc(v.appliedAt)}">`)}
@@ -905,8 +935,8 @@ function openCompany(id, preset = {}){
     <div class="g2">
       ${fld('Nom *', `<input name="name" required autofocus list="coNames" value="${esc(v.name)}"><datalist id="coNames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`)}
       ${fld('Intérêt', `<select name="interest">${INTEREST.map(i => `<option value="${i.v}" ${i.v === String(v.interest) ? 'selected' : ''}>${i.stars} ${i.label}</option>`).join('')}</select>`)}
-      ${fld('Piste', `<select name="track"><option value="">— Non renseignée —</option>${TRACKS.map(t => `<option value="${t.id}" ${t.id === v.track ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`)}
-      ${fld('Secteur', `<select name="sector"><option value="">— Non renseigné —</option>${Object.keys(SECTORS).map(x => `<option ${x === v.sector ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`)}
+      ${fld('Piste', optSelect('track', 'track', v.track, '— Non renseignée —'))}
+      ${fld('Secteur', optSelect('sector', 'sector', v.sector, '— Non renseigné —'))}
       ${fld('Pays', `<input name="country" list="coCountryList" placeholder="ex : France" value="${esc(v.country)}"><datalist id="coCountryList">${countries().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`)}
       ${fld('Site web', `<input name="website" type="url" placeholder="https://…" value="${esc(v.website)}">`)}
       ${fld('Page carrières', `<input name="careersUrl" type="url" placeholder="https://…/careers" value="${esc(v.careersUrl)}">`, 'full')}
@@ -938,7 +968,7 @@ function openCompany(id, preset = {}){
   f.onsubmit = e => { e.preventDefault(); const r = apply(); if (r){ persist(); closeModal(); toast(co ? `Entreprise mise à jour${r.moved ? ` · ${r.moved} fiche(s) renommée(s)` : ''}` : 'Entreprise ajoutée'); } };
   if (co){
     $('#delCo').onclick = () => { if (confirm(`Ne plus suivre « ${co.name} » ?\nSes opportunités et contacts sont conservés.`)){ db.companies = db.companies.filter(x => x !== co); persist(); closeModal(); toast('Entreprise retirée'); } };
-    $('#coAddOpp').onclick = () => { const r = apply(); if (r){ persist(); openOpp(null, {company:r.t.name, sector:r.t.sector || Object.keys(SECTORS)[0], track:r.t.track, country:r.t.country, source:'Site entreprise'}); } };
+    $('#coAddOpp').onclick = () => { const r = apply(); if (r){ persist(); openOpp(null, {company:r.t.name, sector:r.t.sector || sectorNames()[0], track:r.t.track, country:r.t.country, source:'Site entreprise'}); } };
     $('#coAddContact').onclick = () => { const r = apply(); if (r){ persist(); openContact(null, {company:r.t.name}); } };
     f.querySelectorAll('[data-co-opp]').forEach(el => el.onclick = () => { if (apply()){ persist(); openOpp(el.dataset.coOpp); } });
     f.querySelectorAll('[data-co-contact]').forEach(el => el.onclick = () => { if (apply()){ persist(); openContact(el.dataset.coContact); } });
@@ -954,6 +984,45 @@ function importCompanies(){
     db.companies.push({id:uid(), name, interest:'2', track:o?.track || '', sector:o?.sector || '', country:(o?.country || '').trim(), website:'', careersUrl:'', nextStep:'', nextCheck:'', notes:'', createdAt:today()});
   }
   persist(); toast(`${n} entreprise(s) ajoutée(s) : ajuste leur niveau d'intérêt`);
+}
+
+// Gestion des pistes et secteurs (menu Données)
+function usageCount(kind, x){ return kind === 'track' ? [...db.opportunities, ...db.companies].filter(r => r.track === x.id).length : [...db.opportunities, ...db.companies].filter(r => r.sector === x.label).length; }
+function openOptions(){
+  const block = kind => {
+    const builtins = kind === 'track' ? TRACKS.map(t => [t.label, t.color]) : Object.entries(SECTORS);
+    return `<div class="prep-sec">${kind === 'track' ? 'Pistes' : 'Secteurs'}</div>
+      ${builtins.map(([l, c]) => `<div class="opt-row"><span class="dot" style="background:${c}"></span><span class="grow">${esc(l)}</span><span class="muted small">par défaut</span></div>`).join('')}
+      ${customOpts(kind).map(x => `<div class="opt-row"><input type="color" value="${esc(x.color)}" data-opt-color="${x.id}" title="Couleur"><input class="grow" value="${esc(x.label)}" data-opt-label="${x.id}" aria-label="Nom"><span class="muted small">${usageCount(kind, x)} fiche(s)</span><button type="button" class="icon" data-opt-del="${x.id}" aria-label="Supprimer">×</button></div>`).join('')}
+      <div class="ck-add"><input id="new-${kind}" placeholder="${kind === 'track' ? 'Nouvelle piste' : 'Nouveau secteur'}…"><button type="button" class="btn small" data-opt-add="${kind}">Ajouter</button></div>`;
+  };
+  openModal(`<div class="m-head"><h2>Pistes et secteurs</h2><button type="button" class="icon" data-close aria-label="Fermer">×</button></div>
+    <p class="muted small" style="margin-top:0">Tes ajouts sont enregistrés avec tes données et suivent sur tes autres ordinateurs. Tu peux aussi en ajouter directement depuis une fiche (« + Ajouter… » en bas de la liste).</p>
+    ${block('track')}${block('sector')}
+    <div class="m-foot"><span class="spacer"></span><button type="button" class="btn primary" data-close>Terminé</button></div>`);
+  const m = $('#modal');
+  m.onclick = e => {
+    const add = e.target.closest('[data-opt-add]');
+    if (add){ const k = add.dataset.optAdd, inp = $('#new-' + k); if (addOption(k, inp.value)) openOptions(); else inp.focus(); return; }
+    const del = e.target.closest('[data-opt-del]'); if (!del) return;
+    const x = db.options.find(o => o.id === del.dataset.optDel); if (!x) return;
+    const n = usageCount(x.kind, x);
+    if (!confirm(`Supprimer ${x.kind === 'track' ? 'la piste' : 'le secteur'} « ${x.label} » ?${n ? `\n${n} fiche(s) l'utilisent : ${x.kind === 'track' ? 'leur piste' : 'leur secteur'} sera vidé(e).` : ''}`)) return;
+    for (const r of [...db.opportunities, ...db.companies]){ if (x.kind === 'track' && r.track === x.id) r.track = ''; if (x.kind === 'sector' && r.sector === x.label) r.sector = ''; }
+    db.options = db.options.filter(o => o !== x); persist(); openOptions(); toast('Supprimé');
+  };
+  m.onkeydown = e => { if (e.key === 'Enter' && e.target.id?.startsWith('new-')){ e.preventDefault(); m.querySelector(`[data-opt-add="${e.target.id.slice(4)}"]`).click(); } };
+  m.onchange = e => {
+    const c = e.target.dataset.optColor, l = e.target.dataset.optLabel;
+    const x = db.options.find(o => o.id === (c || l)); if (!x) return;
+    if (c){ x.color = e.target.value; persist(); return; }
+    const label = e.target.value.trim().replace(/\s+/g, ' ');
+    const taken = (x.kind === 'track' ? allTracks().map(t => t.label) : sectorNames()).some(n => n !== x.label && normCo(n) === normCo(label));
+    if (!label || taken){ e.target.value = x.label; return toast(label ? 'Ce nom existe déjà' : 'Le nom ne peut pas être vide'); }
+    // secteur : les fiches stockent le nom, on les renomme aussi
+    if (x.kind === 'sector') for (const r of [...db.opportunities, ...db.companies]) if (r.sector === x.label) r.sector = label;
+    x.label = label; persist(); toast('Renommé');
+  };
 }
 
 function openContact(id, preset = {}){
@@ -1025,7 +1094,7 @@ function menuHTML(){
   }
   return h + `<hr><button data-menu="export">⬇️ Exporter une copie datée (JSON)</button>${FS_OK ? '<button data-menu="import">🔀 Fusionner un fichier JSON…</button>' : ''}
     <button data-menu="restore">⏪ Restaurer une sauvegarde (remplace tout)…</button>
-    <button data-menu="csv">📊 Exporter en CSV (Excel)</button><hr><button data-menu="wipe" class="danger">Tout effacer…</button>`;
+    <button data-menu="csv">📊 Exporter en CSV (Excel)</button><button data-menu="options">🏷️ Pistes et secteurs…</button><hr><button data-menu="wipe" class="danger">Tout effacer…</button>`;
 }
 function toggleMenu(force){ const m = $('#menu'); const open = force ?? m.classList.contains('hidden'); if (open) m.innerHTML = menuHTML(); m.classList.toggle('hidden', !open); }
 
@@ -1045,6 +1114,7 @@ $('#menu').onclick = async e => {
       case 'save': saveDownload(); break;
       case 'export': exportJSON(); break;
       case 'csv': exportCSV(); break;
+      case 'options': openOptions(); break;
       case 'import': importMode = 'merge'; $('#importInput').click(); break;
       case 'restore': importMode = 'restore'; $('#importInput').click(); break;
       case 'wipe': if (confirm('Effacer TOUTES les données ?\nElles seront aussi supprimées sur tes autres ordinateurs à la prochaine synchronisation. Exporte une sauvegarde avant si besoin.')){ db = {...blank(), deleted:db.deleted}; persist(); toast('Données effacées'); } break;
@@ -1095,7 +1165,7 @@ V.addEventListener('click', e => {
     if (act.dataset.act === 'new-company') openCompany();
     if (act.dataset.act === 'import-companies') importCompanies();
     if (act.dataset.act === 'reset-companies'){ companyFilter = {q:'', interest:'', track:'', country:'', status:''}; render(); }
-    if (act.dataset.act === 'co-opp'){ const co = db.companies.find(x => x.id === act.dataset.id); if (co) openOpp(null, {company:co.name, sector:co.sector || Object.keys(SECTORS)[0], track:co.track, country:co.country, source:'Site entreprise'}); }
+    if (act.dataset.act === 'co-opp'){ const co = db.companies.find(x => x.id === act.dataset.id); if (co) openOpp(null, {company:co.name, sector:co.sector || sectorNames()[0], track:co.track, country:co.country, source:'Site entreprise'}); }
     if (act.dataset.act === 'reset-contacts'){ contactFilter = {q:'', company:'', follow:''}; render(); }
     if (act.dataset.act === 'ping'){
       const c = db.contacts.find(x => x.id === act.dataset.id);
@@ -1139,6 +1209,16 @@ V.addEventListener('drop', e => {
   if (o && o.stage !== col.dataset.drop){ setStage(o, col.dataset.drop); persist(); toast(`${o.company} → ${stageOf(o.stage).label}`); }
 });
 
+// « + Ajouter… » dans une liste piste / secteur d'un formulaire
+$('#modal').addEventListener('change', e => {
+  const s = e.target; if (!s.dataset?.optKind || s.value !== '#new') return;
+  const kind = s.dataset.optKind, prev = s.dataset.prev ?? '';
+  const v = addOption(kind, prompt(kind === 'track' ? 'Nom de la nouvelle piste (ex : Photonique, Énergie, Data / IA) :' : 'Nom du nouveau secteur (ex : Spatial, Semi-conducteurs, Énergie) :'));
+  const empty = s.querySelector('option[value=""]')?.textContent;
+  s.outerHTML = optSelect(kind, s.name, v ?? prev, empty);
+  if (v) toast(`${kind === 'track' ? 'Piste' : 'Secteur'} ajouté${kind === 'track' ? 'e' : ''} et enregistré${kind === 'track' ? 'e' : ''}`);
+});
+$('#modal').addEventListener('focusin', e => { if (e.target.dataset?.optKind) e.target.dataset.prev = e.target.value; });
 $('#modalBg').addEventListener('click', e => { if (e.target.id === 'modalBg' || e.target.closest('[data-close]')) closeModal(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape'){ closeModal(); toggleMenu(false); }
