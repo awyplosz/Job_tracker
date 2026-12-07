@@ -225,9 +225,17 @@ const TRACKS = [
 // Pistes et secteurs personnalisés : enregistrés dans les données (db.options), donc synchronisés entre ordinateurs.
 // Une piste personnalisée a un identifiant tiré de son nom : créée sur deux ordinateurs, elle ne fait pas doublon.
 const OPTION_COLORS = ['#ea580c','#16a34a','#2563eb','#9333ea','#ca8a04','#0f766e','#be123c','#4f46e5','#65a30d','#0369a1','#c026d3','#57534e'];
-const customOpts = kind => db.options.filter(x => x.kind === kind).sort((a, b) => collator.compare(a.label, b.label));
-const allTracks = () => [...TRACKS, ...customOpts('track').map(x => ({id:x.id, label:x.label, color:x.color, custom:x}))];
-const allSectors = () => { const m = {...SECTORS}; delete m['Autre']; for (const x of customOpts('sector')) m[x.label] = x.color; m['Autre'] = SECTORS['Autre']; return m; }; // « Autre » reste en dernier
+// Les choix par défaut (TRACKS, SECTORS) sont des fiches comme les autres dans db.options : modifiables et supprimables.
+// Ils sont ajoutés au chargement s'ils manquent et n'ont pas été supprimés. Date de création fixe et ancienne :
+// n'importe quelle modification faite par toi l'emporte à la fusion entre ordinateurs.
+const DEFAULT_OPTIONS = () => [
+  ...TRACKS.map((t, i) => ({id:t.id, kind:'track', label:t.label, color:t.color, rank:i})),
+  ...Object.entries(SECTORS).map(([l, c], i) => ({id:'sector:' + normCo(l).replace(/[^a-z0-9]+/g, '-'), kind:'sector', label:l, color:c, rank:l === 'Autre' ? 999 : i})),
+].map(x => ({...x, createdAt:'2000-01-01'}));
+// ordre : les choix d'origine dans leur ordre, puis les tiens par ordre alphabétique, « Autre » en dernier
+const opts = kind => db.options.filter(x => x.kind === kind).sort((a, b) => (a.rank ?? 500) - (b.rank ?? 500) || collator.compare(a.label, b.label));
+const allTracks = () => opts('track').map(x => ({id:x.id, label:x.label, color:x.color}));
+const allSectors = () => Object.fromEntries(opts('sector').map(x => [x.label, x.color]));
 const sectorNames = () => Object.keys(allSectors());
 const kindWord = k => k === 'track' ? 'piste' : 'secteur';
 // Ajoute une piste / un secteur. Renvoie la valeur à enregistrer dans la fiche (id de piste, ou nom de secteur).
@@ -236,7 +244,7 @@ function addOption(kind, label){
   const same = kind === 'track' ? allTracks().find(t => normCo(t.label) === normCo(label)) : sectorNames().find(n => normCo(n) === normCo(label));
   if (same){ toast(`Ce ${kindWord(kind)} existe déjà`); return kind === 'track' ? same.id : same; }
   let id = `${kind}:${normCo(label).replace(/[^a-z0-9]+/g, '-')}`;
-  if (db.options.some(x => x.id === id) || TRACKS.some(t => t.id === id)) id += '-' + uid().slice(-4);
+  if (db.options.some(x => x.id === id) || db.deleted[id] || DEFAULT_OPTIONS().some(x => x.id === id)) id += '-' + uid().slice(-4);
   db.options.push({id, kind, label, color:OPTION_COLORS[db.options.filter(x => x.kind === kind).length % OPTION_COLORS.length], createdAt:today()});
   persist();
   return kind === 'track' ? id : label;
@@ -337,7 +345,11 @@ function normalize(d){
     opportunities: Array.isArray(d.opportunities) ? d.opportunities.map(o => ({history:[], ...o})) : [],
     contacts: Array.isArray(d.contacts) ? d.contacts.map(c => ({interactions:[], ...c})) : [],
     companies: Array.isArray(d.companies) ? d.companies.map(c => ({...c})) : [],
-    options: Array.isArray(d.options) ? d.options.filter(x => x && x.id && x.label).map(x => ({...x})) : [],
+    options: (() => {
+      const o = Array.isArray(d.options) ? d.options.filter(x => x && x.id && x.label).map(x => ({...x})) : [];
+      for (const x of DEFAULT_OPTIONS()) if (!o.some(y => y.id === x.id) && !(d.deleted && d.deleted[x.id])) o.push(x);
+      return o;
+    })(),
   };
 }
 function loadLocal(){ try { return normalize(JSON.parse(localStorage.getItem(LS_KEY))); } catch(e){ return blank(); } }
@@ -988,20 +1000,26 @@ function importCompanies(){
 
 // Gestion des pistes et secteurs (menu Données)
 function usageCount(kind, x){ return kind === 'track' ? [...db.opportunities, ...db.companies].filter(r => r.track === x.id).length : [...db.opportunities, ...db.companies].filter(r => r.sector === x.label).length; }
+const missingDefaults = () => DEFAULT_OPTIONS().filter(x => !db.options.some(o => o.id === x.id));
 function openOptions(){
   const block = kind => {
-    const builtins = kind === 'track' ? TRACKS.map(t => [t.label, t.color]) : Object.entries(SECTORS);
     return `<div class="prep-sec">${kind === 'track' ? 'Pistes' : 'Secteurs'}</div>
-      ${builtins.map(([l, c]) => `<div class="opt-row"><span class="dot" style="background:${c}"></span><span class="grow">${esc(l)}</span><span class="muted small">par défaut</span></div>`).join('')}
-      ${customOpts(kind).map(x => `<div class="opt-row"><input type="color" value="${esc(x.color)}" data-opt-color="${x.id}" title="Couleur"><input class="grow" value="${esc(x.label)}" data-opt-label="${x.id}" aria-label="Nom"><span class="muted small">${usageCount(kind, x)} fiche(s)</span><button type="button" class="icon" data-opt-del="${x.id}" aria-label="Supprimer">×</button></div>`).join('')}
+      ${opts(kind).length ? '' : `<p class="muted small">Aucun choix.</p>`}
+      ${opts(kind).map(x => `<div class="opt-row"><input type="color" value="${esc(x.color)}" data-opt-color="${x.id}" title="Couleur"><input class="grow" value="${esc(x.label)}" data-opt-label="${x.id}" aria-label="Nom"><span class="muted small">${usageCount(kind, x)} fiche(s)</span><button type="button" class="icon" data-opt-del="${x.id}" aria-label="Supprimer">×</button></div>`).join('')}
       <div class="ck-add"><input id="new-${kind}" placeholder="${kind === 'track' ? 'Nouvelle piste' : 'Nouveau secteur'}…"><button type="button" class="btn small" data-opt-add="${kind}">Ajouter</button></div>`;
   };
   openModal(`<div class="m-head"><h2>Pistes et secteurs</h2><button type="button" class="icon" data-close aria-label="Fermer">×</button></div>
-    <p class="muted small" style="margin-top:0">Tes ajouts sont enregistrés avec tes données et suivent sur tes autres ordinateurs. Tu peux aussi en ajouter directement depuis une fiche (« + Ajouter… » en bas de la liste).</p>
+    <p class="muted small" style="margin-top:0">Tout est modifiable, y compris les choix d'origine : renomme, change la couleur, supprime. C'est enregistré avec tes données et suit sur tes autres ordinateurs. Tu peux aussi ajouter un choix depuis une fiche (« + Ajouter… » en bas de la liste).</p>
     ${block('track')}${block('sector')}
-    <div class="m-foot"><span class="spacer"></span><button type="button" class="btn primary" data-close>Terminé</button></div>`);
+    <div class="m-foot">${missingDefaults().length ? `<button type="button" class="btn" data-opt-restore title="${esc(missingDefaults().map(x => x.label).join(', '))}">Rétablir les choix d'origine supprimés (${missingDefaults().length})</button>` : ''}<span class="spacer"></span><button type="button" class="btn primary" data-close>Terminé</button></div>`);
   const m = $('#modal');
   m.onclick = e => {
+    if (e.target.closest('[data-opt-restore]')){
+      const miss = missingDefaults(), taken = new Set(db.options.map(o => o.kind + normCo(o.label)));
+      // un choix d'origine dont tu as réutilisé le nom ailleurs revient avec « (origine) » pour éviter un doublon
+      for (const x of miss) db.options.push({...x, label: taken.has(x.kind + normCo(x.label)) ? x.label + ' (origine)' : x.label});
+      persist(); openOptions(); toast(`${miss.length} choix rétabli(s)`); return;
+    }
     const add = e.target.closest('[data-opt-add]');
     if (add){ const k = add.dataset.optAdd, inp = $('#new-' + k); if (addOption(k, inp.value)) openOptions(); else inp.focus(); return; }
     const del = e.target.closest('[data-opt-del]'); if (!del) return;

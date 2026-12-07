@@ -76,7 +76,7 @@ Les entreprises qui t'intéressent, avec ou sans offre ouverte.
 ## Pistes et secteurs personnalisés
 
 - Dans une fiche (opportunité ou entreprise), choisis **« + Ajouter une piste… »** ou **« + Ajouter un secteur… »** en bas de la liste : le nouveau choix est créé, sélectionné et enregistré.
-- **Données → Pistes et secteurs…** : ajouter, renommer, changer la couleur ou supprimer tes choix. Les choix par défaut ne sont pas modifiables.
+- **Données → Pistes et secteurs…** : ajouter, renommer, changer la couleur ou supprimer **n'importe quel choix, y compris ceux d'origine**. Un bouton « Rétablir les choix d'origine supprimés » les fait revenir.
 - Renommer un secteur renomme aussi les fiches qui l'utilisent. Supprimer une piste ou un secteur vide ce champ dans les fiches concernées (après confirmation).
 - Tes choix sont enregistrés avec tes données et fusionnés entre ordinateurs ; une même piste créée sur deux ordinateurs ne fait pas doublon.
 
