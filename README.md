@@ -58,7 +58,7 @@ Raccourcis clavier : `N` pour ajouter une opportunité, `Ctrl+S` pour sauvegarde
 
 ## Fonctions V2
 
-- **Version du CV envoyée** : champ dans chaque opportunité (suggestions des versions déjà utilisées). Visible sur les cartes et dans la liste.
+- **CV envoyé** : dans chaque opportunité, choisis une version de CV déjà enregistrée ou ajoute un fichier (voir « Mes CV »). Visible sur les cartes et dans la liste.
 - **Onglet Stats** : taux de réponse, entretiens, offres et délai moyen de réponse, par secteur, par version de CV et par source. En dessous de 5 candidatures, le taux est marqué `*` (trop peu pour conclure).
 - **Fiche d'entretien** : bouton « 📝 Fiche d'entretien » dans l'opportunité (date, format, pitch, recherche entreprise, points forts, questions probables, questions à poser, checklist, bilan). Un entretien dans les 3 jours apparaît dans « À faire ».
 
@@ -79,6 +79,16 @@ Les entreprises qui t'intéressent, avec ou sans offre ouverte.
 - **Données → Compétences et secteurs…** : ajouter, renommer, changer la couleur ou supprimer **n'importe quel choix, y compris ceux d'origine**. Un bouton « Rétablir les choix d'origine supprimés » les fait revenir.
 - Renommer un secteur renomme aussi les fiches qui l'utilisent. Supprimer une compétence ou un secteur vide ce champ dans les fiches concernées (après confirmation).
 - Tes choix sont enregistrés avec tes données et fusionnés entre ordinateurs ; une même compétence créée sur deux ordinateurs ne fait pas doublon.
+
+## Mes CV
+
+- Dans une opportunité, champ **CV envoyé** : choisis un CV déjà enregistré, ou **« + Ajouter un CV (fichier)… »** pour en téléverser un nouveau (PDF, Word, ODT…) et lui donner un nom (ex : « CV Neuro v2 »). Le bouton **📄 Ouvrir** affiche le fichier.
+- **Données → Mes CV…** : liste toutes les versions avec le nombre de candidatures qui les utilisent. Renommer (les candidatures suivent), joindre ou changer le fichier, supprimer, ajouter.
+- Les noms de CV tapés avant cette fonction apparaissent « sans fichier » : clique « Joindre un fichier » pour leur associer le PDF.
+- La fiche d'entretien propose d'ouvrir le CV envoyé, pour le relire avant l'entretien.
+- Un même fichier ajouté deux fois n'est enregistré qu'une fois. Supprimer un CV garde son nom dans les candidatures (l'historique reste juste), mais retire le fichier.
+- **Où sont les fichiers ?** Dans le navigateur (IndexedDB, pas de limite pratique) et recopiés dans le fichier de données (`jobtracker-data.json`, clé `files`) pour suivre sur tes autres ordinateurs et dans les sauvegardes. Conséquence : le fichier de données grossit d'environ 1,33 × la taille de chaque CV (10 Mo maximum par fichier ; confirmation demandée au-delà de 2 Mo).
+- Mets à jour l'appli sur **tous** tes ordinateurs : une ancienne version ignore les CV (sans les effacer ailleurs, mais sans pouvoir les afficher).
 
 ## Filtrer et trier
 
@@ -105,7 +115,7 @@ Vérifie avec `git status` avant chaque commit.
   "updatedAt": "2026-11-27T10:00:00.000Z",
   "settings": { "weeklyApps": 5, "weeklyNetwork": 3 }, "settingsUpdatedAt",
   "opportunities": [{ "id", "company", "role", "url", "sector", "track", "country", "source", "stage",
-                      "cvVersion", "appliedAt", "nextAction", "nextActionDate", "notes", "history": [], "updatedAt",
+                      "cvVersion": "<nom du CV, lien avec cvs par le nom>", "appliedAt", "nextAction", "nextActionDate", "notes", "history": [], "updatedAt",
                       "prep": { "date", "format", "who", "pitch", "research", "strengths",
                                 "qa", "ask", "debrief", "checklist": [{ "t", "done" }] } }],
   "contacts": [{ "id", "name", "company", "role", "email", "phone", "linkedin",
@@ -113,6 +123,8 @@ Vérifie avec `git status` avant chaque commit.
   "companies": [{ "id", "name", "interest": "1|2|3", "track", "sector", "country", "website", "careersUrl",
                   "nextStep", "nextCheck", "notes", "createdAt", "updatedAt" }],
   "options": [{ "id": "track:photonique", "kind": "track|sector", "label", "color", "createdAt", "updatedAt" }],
+  "cvs": [{ "id", "name", "fileName", "size", "type", "hash": "<SHA-256 du fichier>", "addedAt", "createdAt", "updatedAt" }],
+  "files": { "<SHA-256>": "<contenu du fichier en base64>" },
   "deleted": { "<id d'une fiche supprimée>": "2026-11-20T09:15:00.000Z" }
 }
 ```

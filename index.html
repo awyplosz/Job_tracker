@@ -150,6 +150,10 @@ th.sortable:not(.on):hover .arr{opacity:.4}
 .rate{display:flex;align-items:center;gap:8px;min-width:120px}
 .rate .funnel-bar{width:70px;flex:none}
 .cv-chip{background:var(--surface2);color:var(--muted)}
+.cv-pick{display:flex;gap:8px}.cv-pick select{flex:1}
+.cv-row{padding:8px 0;border-bottom:1px solid var(--border)}.cv-row:last-of-type{border-bottom:none}
+.cv-row .cv-top{display:flex;gap:8px;align-items:center}.cv-row .cv-top input{font:inherit;padding:6px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.cv-row .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:5px}
 .prep-ctx{background:var(--surface2);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 .prep-ctx .notes{white-space:pre-wrap;color:var(--muted);margin-top:6px;max-height:90px;overflow:auto}
 .prep-sec{margin:18px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
@@ -196,6 +200,7 @@ th.sortable:not(.on):hover .arr{opacity:.4}
 <div id="modalBg" class="modal-bg hidden"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 <div id="toast" class="toast"></div>
 <input type="file" id="importInput" accept=".json,application/json" hidden>
+<input type="file" id="cvInput" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,application/pdf" hidden>
 
 <script>
 /* =====================================================================
@@ -322,7 +327,6 @@ const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a
 const PREP_TEXT = ['pitch','research','strengths','qa','ask','debrief'];
 const hasPrep = o => !!o.prep && (!!o.prep.date || PREP_TEXT.some(k => o.prep[k]));
 const prepProgress = o => { const c = o.prep?.checklist || []; return c.length ? `${c.filter(x => x.done).length}/${c.length}` : ''; };
-const cvVersions = () => [...new Set(db.opportunities.map(o => (o.cvVersion || '').trim()).filter(Boolean))].sort();
 const lastInteraction = c =>(c.interactions || []).slice().sort().pop() || null;
 
 function dueBadge(date){
@@ -362,7 +366,7 @@ function download(content, name, type){
    Quand deux versions se rencontrent, on garde pour chaque fiche la plus récente,
    et une fiche supprimée après sa dernière modification reste supprimée.
    ===================================================================== */
-const blank = () => ({version:1, settings:{weeklyApps:5, weeklyNetwork:3}, settingsUpdatedAt:'', opportunities:[], contacts:[], companies:[], options:[], deleted:{}});
+const blank = () => ({version:1, settings:{weeklyApps:5, weeklyNetwork:3}, settingsUpdatedAt:'', opportunities:[], contacts:[], companies:[], options:[], cvs:[], deleted:{}});
 function normalize(d){
   d = d && typeof d === 'object' ? d : {};
   return {
@@ -372,6 +376,7 @@ function normalize(d){
     opportunities: Array.isArray(d.opportunities) ? d.opportunities.map(o => ({history:[], ...o})) : [],
     contacts: Array.isArray(d.contacts) ? d.contacts.map(c => ({interactions:[], ...c})) : [],
     companies: Array.isArray(d.companies) ? d.companies.map(c => ({...c})) : [],
+    cvs: Array.isArray(d.cvs) ? d.cvs.filter(x => x && x.id && x.name).map(x => ({...x})) : [],
     options: (() => {
       const o = Array.isArray(d.options) ? d.options.filter(x => x && x.id && x.label).map(x => ({...x})) : [];
       for (const x of DEFAULT_OPTIONS()) if (!o.some(y => y.id === x.id) && !(d.deleted && d.deleted[x.id])) o.push(x);
@@ -385,7 +390,7 @@ function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } 
 // JSON à clés triées : deux fiches identiques donnent toujours le même texte, quel que soit l'ordre des champs
 const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : v);
 const bare = r => { const {updatedAt, ...rest} = r; return canon(rest); };
-const records = d => [...d.opportunities, ...d.contacts, ...d.companies, ...d.options];
+const records = d => [...d.opportunities, ...d.contacts, ...d.companies, ...d.options, ...d.cvs];
 const fingerprint = d => canon([d.settings, records(d).slice().sort((a, b) => a.id < b.id ? -1 : 1), d.deleted]);
 
 // Fusion de deux versions des données : a = navigateur, b = fichier.
@@ -413,7 +418,7 @@ function mergeDocs(a, b){
   return {
     version: 1, updatedAt: [a.updatedAt, b.updatedAt].filter(Boolean).sort().pop() || null,
     settings: sb ? {...b.settings} : a.settings, settingsUpdatedAt: sb ? b.settingsUpdatedAt : a.settingsUpdatedAt,
-    opportunities: mergeList('opportunities'), contacts: mergeList('contacts'), companies: mergeList('companies'), options: mergeList('options'), deleted,
+    opportunities: mergeList('opportunities'), contacts: mergeList('contacts'), companies: mergeList('companies'), options: mergeList('options'), cvs: mergeList('cvs'), deleted,
   };
 }
 
@@ -467,11 +472,11 @@ const FS_OK = 'showOpenFilePicker' in window;
 // et "Sauvegarder" télécharge jobtracker-data.json, à enregistrer dans ton dossier cloud.
 const LS_SAVED = 'jt-lastsave';
 let lastSaved = (() => { try { return localStorage.getItem(LS_SAVED) || ''; } catch(e){ return ''; } })();
-const hasData = () => db.opportunities.length > 0 || db.contacts.length > 0 || db.companies.length > 0;
+const hasData = () => db.opportunities.length > 0 || db.contacts.length > 0 || db.companies.length > 0 || db.cvs.length > 0;
 const unsaved = () => !FS_OK && hasData() && !!db.updatedAt && db.updatedAt !== lastSaved;
 function markSaved(){ lastSaved = db.updatedAt || ''; try { localStorage.setItem(LS_SAVED, lastSaved); } catch(e){} renderStorage(); }
-function saveDownload(){
-  download(JSON.stringify(db, null, 2), 'jobtracker-data.json', 'application/json');
+async function saveDownload(){
+  download(await docText(), 'jobtracker-data.json', 'application/json');
   markSaved(); toast("Sauvegarde téléchargée : remplace l'ancien fichier dans ton dossier cloud");
 }
 function savedLabel(s){
@@ -500,14 +505,16 @@ async function syncFile(mustWrite){
     if (f.lastModified > lastWrite + 2000){
       const txt = await f.text();
       if (txt.trim()){
-        const r = absorb(normalize(JSON.parse(txt)));
-        write = write || r.fileBehind;
+        const raw = JSON.parse(txt);
+        await takeFiles(raw);
+        const r = absorb(normalize(raw));
+        write = write || r.fileBehind || await lacksCv(raw);
         if (r.changedLocal){ render(); toast(mergeMsg(r).replace('Fusion', 'Fusion avec le fichier')); }
       } else write = true;
     }
     if (write){
       const w = await fileHandle.createWritable();
-      await w.write(JSON.stringify(db, null, 2)); await w.close();
+      await w.write(await docText()); await w.close();
       lastWrite = (await fileHandle.getFile()).lastModified;
     } else lastWrite = Math.max(lastWrite, f.lastModified);
     fileState = 'ok';
@@ -515,10 +522,102 @@ async function syncFile(mustWrite){
   renderStorage();
 }
 
-// IndexedDB : sert uniquement à mémoriser QUEL fichier est lié, d'une session à l'autre
-function idb(){ return new Promise((res, rej) => { const r = indexedDB.open('jobtracker', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function idbSet(k, v){ const d = await idb(); return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); v === undefined ? t.objectStore('kv').delete(k) : t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
-async function idbGet(k){ const d = await idb(); return new Promise((res, rej) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+// IndexedDB : mémorise QUEL fichier est lié (kv) et garde le contenu des CV (files, clé = empreinte SHA-256)
+let _idb = null;
+function idb(){
+  return _idb ||= new Promise((res, rej) => {
+    const r = indexedDB.open('jobtracker', 2);
+    r.onupgradeneeded = () => { for (const st of ['kv', 'files']) if (!r.result.objectStoreNames.contains(st)) r.result.createObjectStore(st); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { _idb = null; rej(r.error); };
+  });
+}
+const idbReq = async (st, mode, fn) => { const d = await idb(); return new Promise((res, rej) => { const t = d.transaction(st, mode), r = fn(t.objectStore(st)); t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); }); };
+const idbSet = (k, v, st = 'kv') => idbReq(st, 'readwrite', o => v === undefined ? o.delete(k) : o.put(v, k));
+const idbGet = (k, st = 'kv') => idbReq(st, 'readonly', o => o.get(k));
+const idbKeys = st => idbReq(st, 'readonly', o => o.getAllKeys());
+
+/* CV : la fiche (db.cvs) porte le nom et les infos du fichier. Le contenu est gardé dans IndexedDB (trop gros pour
+   localStorage) et recopié en base64 dans le fichier de données (clé « files ») pour suivre sur tes autres ordinateurs.
+   Une candidature garde le NOM du CV envoyé (o.cvVersion) : le lien se fait par ce nom, comme pour les entreprises. */
+const CV_MAX = 10 * 1048576, CV_WARN = 2 * 1048576;
+const b64 = new Map(); // empreinte -> base64 : évite de ré-encoder à chaque écriture, et sert de secours si IndexedDB est indisponible
+const cvOf = name => name ? db.cvs.find(c => normCo(c.name) === normCo(name)) || null : null;
+const cvUses = name => db.opportunities.filter(o => normCo(o.cvVersion) === normCo(name));
+const cvNames = () => { // CV enregistrés + noms tapés dans d'anciennes fiches (sans fichier)
+  const m = new Map(db.cvs.map(c => [normCo(c.name), c.name]));
+  for (const o of db.opportunities){ const n = (o.cvVersion || '').trim(); if (n && !m.has(normCo(n))) m.set(normCo(n), n); }
+  return [...m.values()].sort(collator.compare);
+};
+const fileSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+const toB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+const fromB64 = (s, type) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], {type}); };
+async function sha256(buf){ try { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch(e){ return 'x' + uid(); } }
+async function cvBlob(c){
+  if (!c?.hash) return null;
+  const blob = await idbGet(c.hash, 'files').catch(() => null);
+  return blob || (b64.has(c.hash) ? fromB64(b64.get(c.hash), c.type || '') : null);
+}
+// Texte complet d'un fichier de données : les fiches + le contenu des CV
+async function docText(){
+  const files = {};
+  for (const c of db.cvs) if (c.hash && !files[c.hash]){
+    if (!b64.has(c.hash)){ const blob = await cvBlob(c); if (blob) b64.set(c.hash, await toB64(blob)); }
+    if (b64.has(c.hash)) files[c.hash] = b64.get(c.hash);
+  }
+  return JSON.stringify({...db, files}, null, 2);
+}
+// Range les CV contenus dans un fichier lu
+async function takeFiles(raw){
+  const f = raw?.files && typeof raw.files === 'object' ? raw.files : {};
+  for (const [h, s] of Object.entries(f)) if (typeof s === 'string' && !b64.has(h)){
+    b64.set(h, s);
+    const type = (Array.isArray(raw.cvs) ? raw.cvs : []).find(c => c?.hash === h)?.type || '';
+    await idbSet(h, fromB64(s, type), 'files').catch(() => {});
+  }
+}
+// Le fichier lu manque-t-il le contenu d'un CV présent ici ? (il faut alors le réécrire)
+async function lacksCv(raw){
+  const f = raw?.files || {};
+  for (const c of db.cvs) if (c.hash && !(c.hash in f) && await cvBlob(c)) return true;
+  return false;
+}
+// Supprime les contenus qui ne servent plus à aucun CV
+async function gcFiles(){
+  const used = new Set(db.cvs.map(c => c.hash));
+  for (const h of b64.keys()) if (!used.has(h)) b64.delete(h);
+  try { for (const k of await idbKeys('files')) if (!used.has(k)) await idbSet(k, undefined, 'files'); } catch(e){}
+}
+const pickFile = () => new Promise(res => { const i = $('#cvInput'); i.value = ''; i.onchange = () => res(i.files[0] || null); i.click(); });
+// Enregistre un fichier de CV. Sans fiche donnée, en crée une (nom demandé). Renvoie le nom du CV, ou null.
+async function addCvFile(file, c = null){
+  if (!file) return null;
+  if (file.size > CV_MAX){ toast(`Fichier trop gros (${fileSize(file.size)}) : 10 Mo maximum`); return null; }
+  if (file.size > CV_WARN && !confirm(`Ce fichier fait ${fileSize(file.size)}. Il est recopié dans ton fichier de données, qui grossira d'autant. Continuer ?`)) return null;
+  const buf = await file.arrayBuffer(), hash = await sha256(buf);
+  if (!c){
+    const dup = db.cvs.find(x => x.hash === hash);
+    if (dup){ toast(`Ce fichier est déjà enregistré : « ${dup.name} »`); return dup.name; }
+    const name = (prompt('Nom de cette version du CV :', file.name.replace(/\.[^.]+$/, '')) || '').trim().replace(/\s+/g, ' ');
+    if (!name) return null;
+    c = cvOf(name);
+    if (c?.hash && !confirm(`« ${c.name} » a déjà un fichier (${c.fileName}). Le remplacer ?`)) return null;
+    c ||= {id:'cv:' + uid(), name, createdAt:today()};
+  }
+  b64.set(hash, await toB64(new Blob([buf])));
+  const stored = await idbSet(hash, new Blob([buf], {type:file.type}), 'files').then(() => true, () => false);
+  Object.assign(c, {fileName:file.name, size:file.size, type:file.type || '', hash, addedAt:today()});
+  if (!db.cvs.includes(c)) db.cvs.push(c);
+  persist(); gcFiles();
+  toast(stored ? `CV « ${c.name} » enregistré` : `CV « ${c.name} » ajouté : sauvegarde ton fichier de données pour le garder (stockage du navigateur indisponible)`);
+  return c.name;
+}
+async function openCv(name){
+  const c = cvOf(name), blob = await cvBlob(c);
+  if (!blob) return toast(c?.hash ? "Le fichier de ce CV n'est pas encore sur cet ordinateur : ouvre ou synchronise ton fichier de données" : 'Aucun fichier pour ce CV');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  if (/pdf|image|text/.test(blob.type)) { a.target = '_blank'; a.rel = 'noopener'; } else a.download = c.fileName || c.name;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 
 // Lier un fichier : son contenu est FUSIONNÉ avec celui du navigateur (rien n'est écrasé)
 async function attach(h){
@@ -544,13 +643,13 @@ window.addEventListener('focus', () => queueSync(false));
 
 // Restaurer une sauvegarde = elle devient la référence, y compris sur les autres ordinateurs :
 // les fiches absentes de la sauvegarde sont supprimées, celles qui diffèrent sont redatées.
-function restoreDoc(file){
-  if (hasData()) download(JSON.stringify(db, null, 2), `jobtracker-avant-restauration-${today()}.json`, 'application/json');
+async function restoreDoc(file){
+  if (hasData()) download(await docText(), `jobtracker-avant-restauration-${today()}.json`, 'application/json');
   db = {...file, deleted:{...db.deleted, ...file.deleted}}; // l'instantané reste celui d'avant : persist() calcule la différence
-  persist();
+  persist(); gcFiles();
 }
 
-function exportJSON(){ download(JSON.stringify(db, null, 2), `jobtracker-sauvegarde-${today()}.json`, 'application/json'); }
+async function exportJSON(){ download(await docText(), `jobtracker-sauvegarde-${today()}.json`, 'application/json'); }
 function exportCSV(){
   const cols = [['company','Entreprise'],['role','Poste'],['sector','Secteur'],['track','Compétence'],['country','Pays'],['source','Source'],['cvVersion','Version CV'],['stage','Étape'],['appliedAt','Candidature'],['nextAction','Prochaine action'],['nextActionDate','Date action'],['url','Lien'],['notes','Notes']];
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -860,6 +959,12 @@ const datalist = (id, vals) => `<datalist id="${id}">${vals.map(v => `<option va
 const mHead = title => `<div class="m-head"><h2>${title}</h2><button type="button" class="icon" data-close aria-label="Fermer">×</button></div>`;
 const mFoot = (left = '') => `<div class="m-foot">${left}<span class="spacer"></span><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>`;
 const lkContact = (c, attr) => `<div class="lk" ${attr}="${c.id}">${avatar(c)}<div><div>${esc(c.name)}</div><div class="muted small">${esc(c.role || '')} · dernier échange ${ago(lastInteraction(c))}</div></div></div>`;
+// Choix du CV d'une candidature : CV enregistrés, « + Ajouter… » (fichier), bouton pour l'ouvrir
+const cvPick = val => {
+  const names = cvNames(), cur = names.find(n => normCo(n) === normCo(val)) ?? (val || '');
+  return `<select name="cvVersion" data-cv data-cur="${esc(cur)}">${opt('', '— Non renseigné —', cur)}${names.map(n => opt(n, n + (cvOf(n)?.hash ? '' : ' (sans fichier)'), cur)).join('')}<option value="#newcv">+ Ajouter un CV (fichier)…</option></select>`
+    + `<button type="button" class="btn small" data-cv-open="${esc(cur)}" ${cvOf(cur)?.hash ? '' : 'disabled'} title="Ouvrir le fichier">📄 Ouvrir</button>`;
+};
 const newOppFor = co => openOpp(null, {company:co.name, sector:co.sector || sectorNames()[0], track:co.track, country:co.country, source:'Site entreprise'});
 function openModal(html){ const m = $('#modal'); m.onclick = m.onchange = m.onkeydown = null; m.innerHTML = html; $('#modalBg').classList.remove('hidden'); setTimeout(() => $('#modal [autofocus]')?.focus(), 30); }
 function closeModal(){ $('#modalBg').classList.add('hidden'); $('#modal').innerHTML = ''; }
@@ -881,7 +986,7 @@ function openOpp(id, preset = {}){
       ${fld('Source', sel('source', SOURCES, v.source))}
       ${fld('Étape', `<select name="stage">${STAGES.map(s => opt(s.id, s.label, v.stage)).join('')}</select>`)}
       ${fld('Date de candidature', `<input type="date" name="appliedAt" value="${esc(v.appliedAt)}">`)}
-      ${fld('Version du CV envoyée', `<input name="cvVersion" list="cvList" placeholder="ex : CV Biomédical v2" value="${esc(v.cvVersion)}">${datalist('cvList', cvVersions())}`, 'full')}
+      ${fld('CV envoyé', `<div class="cv-pick">${cvPick(v.cvVersion)}</div>`, 'full')}
       ${fld('Prochaine action', `<input name="nextAction" placeholder="ex : relancer par mail" value="${esc(v.nextAction)}">`)}
       ${fld('À faire le', `<input type="date" name="nextActionDate" value="${esc(v.nextActionDate)}">`)}
       ${fld('Notes', `<textarea name="notes" rows="4" placeholder="Contexte, salaire, impressions, questions à poser…">${esc(v.notes)}</textarea>`, 'full')}
@@ -925,7 +1030,7 @@ function openPrep(id){
   const area = (name, label, ph, rows = 4) => fld(label, `<textarea name="${name}" rows="${rows}" placeholder="${esc(ph)}">${esc(p[name])}</textarea>`, 'full');
   openModal(`<form id="pForm" autocomplete="off">
     ${mHead('Entretien · ' + esc(o.company))}
-    <div class="prep-ctx"><strong>${esc(o.role)}</strong> · CV envoyé : <strong>${esc(o.cvVersion || 'non renseigné')}</strong>${safeUrl(o.url) ? ` · <a href="${esc(o.url)}" target="_blank" rel="noopener">Offre ↗</a>` : ''}
+    <div class="prep-ctx"><strong>${esc(o.role)}</strong> · CV envoyé : <strong>${esc(o.cvVersion || 'non renseigné')}</strong>${cvOf(o.cvVersion)?.hash ? ` <button type="button" class="btn small" data-cv-open="${esc(o.cvVersion)}">📄 Ouvrir</button>` : ''}${safeUrl(o.url) ? ` · <a href="${esc(o.url)}" target="_blank" rel="noopener">Offre ↗</a>` : ''}
       ${o.notes ? `<div class="notes">${esc(o.notes)}</div>` : ''}</div>
     <div class="g2">
       ${fld("Date de l'entretien", `<input type="date" name="date" value="${esc(p.date)}">`)}
@@ -1055,6 +1160,40 @@ function openOptions(){
   };
 }
 
+// Bibliothèque de CV (menu Données)
+function openCvs(){
+  const row = n => {
+    const c = cvOf(n), u = cvUses(n).length;
+    return `<div class="cv-row"><div class="cv-top">📄 ${c ? `<input class="grow" value="${esc(c.name)}" data-cv-name="${c.id}" aria-label="Nom du CV">` : `<span class="grow">${esc(n)}</span>`}
+      ${c ? `<button type="button" class="icon" data-cv-del="${c.id}" aria-label="Supprimer">×</button>` : ''}</div>
+      <div class="acts"><span class="muted small grow">${c?.hash ? `${esc(c.fileName)} · ${fileSize(c.size)}${c.addedAt ? ' · ajouté le ' + fmt(c.addedAt) : ''}` : 'Sans fichier'} · ${u} candidature(s)</span>
+      ${c?.hash ? `<button type="button" class="btn small" data-cv-open="${esc(n)}">Ouvrir</button>` : ''}
+      <button type="button" class="btn small" data-cv-file="${esc(n)}">${c?.hash ? 'Changer le fichier' : 'Joindre un fichier'}</button></div></div>`;
+  };
+  const names = cvNames();
+  openModal(`${mHead('Mes CV')}
+    <p class="muted small" style="margin-top:0">Chaque version de CV est gardée avec tes données et suit sur tes autres ordinateurs. Choisis-la dans une opportunité (« CV envoyé ») pour savoir quel CV tu as envoyé où, et comparer leurs taux de réponse dans Stats.</p>
+    ${names.length ? names.map(row).join('') : '<p class="muted small">Aucun CV pour l\'instant.</p>'}
+    <div class="m-foot"><button type="button" class="btn" data-cv-add>+ Ajouter un CV…</button><span class="spacer"></span><button type="button" class="btn primary" data-close>Terminé</button></div>`);
+  const m = $('#modal');
+  m.onclick = async e => {
+    if (e.target.closest('[data-cv-add]')){ if (await addCvFile(await pickFile())) openCvs(); return; }
+    const fb = e.target.closest('[data-cv-file]');
+    if (fb){ const n = fb.dataset.cvFile; if (await addCvFile(await pickFile(), cvOf(n) || {id:'cv:' + uid(), name:n, createdAt:today()})) openCvs(); return; }
+    const c = db.cvs.find(x => x.id === e.target.closest('[data-cv-del]')?.dataset.cvDel); if (!c) return;
+    const u = cvUses(c.name).length;
+    if (!confirm(`Supprimer le CV « ${c.name} » et son fichier ?${u ? `\n${u} candidature(s) garderont son nom, sans le fichier.` : ''}`)) return;
+    db.cvs = db.cvs.filter(x => x !== c); persist(); gcFiles(); openCvs(); toast('CV supprimé');
+  };
+  m.onchange = e => {
+    const c = db.cvs.find(x => x.id === e.target.dataset.cvName); if (!c) return;
+    const name = e.target.value.trim().replace(/\s+/g, ' ');
+    if (!name || cvNames().some(n => normCo(n) === normCo(name) && normCo(n) !== normCo(c.name))){ e.target.value = c.name; return toast(name ? 'Ce nom existe déjà' : 'Le nom ne peut pas être vide'); }
+    cvUses(c.name).forEach(o => { o.cvVersion = name; }); // les candidatures gardent le nom : on le met à jour partout
+    c.name = name; persist(); toast('Renommé');
+  };
+}
+
 function openContact(id, preset = {}){
   const c = id ? db.contacts.find(x => x.id === id) : null; if (id && !c) return;
   const v = c || {interactions:[], ...preset};
@@ -1124,7 +1263,7 @@ function menuHTML(){
   }
   return h + `<hr><button data-menu="export">⬇️ Exporter une copie datée (JSON)</button>${FS_OK ? '<button data-menu="import">🔀 Fusionner un fichier JSON…</button>' : ''}
     <button data-menu="restore">⏪ Restaurer une sauvegarde (remplace tout)…</button>
-    <button data-menu="csv">📊 Exporter en CSV (Excel)</button><button data-menu="options">🏷️ Compétences et secteurs…</button><hr><button data-menu="wipe" class="danger">Tout effacer…</button>`;
+    <button data-menu="csv">📊 Exporter en CSV (Excel)</button><button data-menu="options">🏷️ Compétences et secteurs…</button><button data-menu="cvs">📄 Mes CV…</button><hr><button data-menu="wipe" class="danger">Tout effacer…</button>`;
 }
 function toggleMenu(force){ const m = $('#menu'); const open = force ?? m.classList.contains('hidden'); if (open) m.innerHTML = menuHTML(); m.classList.toggle('hidden', !open); }
 
@@ -1141,33 +1280,35 @@ $('#menu').onclick = async e => {
       case 'link': await linkFile(); break;
       case 'reconnect': await reconnect(); break;
       case 'unlink': fileHandle = null; fileState = 'none'; await idbSet('handle', undefined); render(); toast('Fichier délié'); break;
-      case 'save': saveDownload(); break;
-      case 'export': exportJSON(); break;
+      case 'save': await saveDownload(); break;
+      case 'export': await exportJSON(); break;
       case 'csv': exportCSV(); break;
       case 'options': openOptions(); break;
+      case 'cvs': openCvs(); break;
       case 'import': importMode = 'merge'; $('#importInput').click(); break;
       case 'restore': importMode = 'restore'; $('#importInput').click(); break;
-      case 'wipe': if (confirm('Effacer TOUTES les données ?\nElles seront aussi supprimées sur tes autres ordinateurs à la prochaine synchronisation. Exporte une sauvegarde avant si besoin.')){ db = {...blank(), deleted:db.deleted}; persist(); toast('Données effacées'); } break;
+      case 'wipe': if (confirm('Effacer TOUTES les données ?\nElles seront aussi supprimées sur tes autres ordinateurs à la prochaine synchronisation. Exporte une sauvegarde avant si besoin.')){ db = {...blank(), deleted:db.deleted}; persist(); gcFiles(); toast('Données effacées'); } break;
     }
   } catch(err){ if (err.name !== 'AbortError'){ console.error(err); toast('Opération impossible : ' + err.message); } }
 };
 let importMode = 'merge';
 $('#importInput').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  let data;
-  try { data = normalize(JSON.parse(await file.text())); } catch(err){ return toast("Fichier invalide : ce n'est pas une sauvegarde Job Tracker"); }
+  let raw, data;
+  try { raw = JSON.parse(await file.text()); data = normalize(raw); } catch(err){ return toast("Fichier invalide : ce n'est pas une sauvegarde Job Tracker"); }
+  await takeFiles(raw);
   if (importMode === 'restore'){
     if (!confirm(`Restaurer cette sauvegarde (${data.opportunities.length} opportunité(s), ${data.contacts.length} contact(s), ${data.companies.length} entreprise(s)) ?\nTout ce qui n'y figure pas sera supprimé, ici et sur tes autres ordinateurs. Une copie des données actuelles sera téléchargée avant.`)) return;
-    restoreDoc(data); toast('Sauvegarde restaurée');
+    await restoreDoc(data); toast('Sauvegarde restaurée');
     return;
   }
-  const r = absorb(data);
-  if (fileHandle) queueSync(r.fileBehind);
+  const r = absorb(data), behind = r.fileBehind || await lacksCv(raw);
+  if (fileHandle) queueSync(behind);
   if (!FS_OK){
-    if (r.fileBehind){ db.updatedAt = new Date().toISOString(); saveLocal(); } // le navigateur contient plus que le fichier : à sauvegarder
+    if (behind){ db.updatedAt = new Date().toISOString(); saveLocal(); } // le navigateur contient plus que le fichier : à sauvegarder
     else markSaved(); // le fichier ouvert correspond exactement aux données affichées
   }
-  render(); toast(mergeMsg(r) + (!FS_OK && r.fileBehind ? ' · Ctrl+S pour mettre le fichier à jour' : ''));
+  render(); toast(mergeMsg(r) + (!FS_OK && behind ? ' · Ctrl+S pour mettre le fichier à jour' : ''));
 };
 
 // Active/désactive « Réinitialiser » pendant la frappe (sans redessiner la barre, pour garder le curseur)
@@ -1229,6 +1370,14 @@ $('#modal').addEventListener('change', e => {
   s.outerHTML = optSelect(kind, v ?? s.dataset.prev ?? '', !!s.querySelector('option[value=""]'));
   if (v) toast(KIND[kind].added);
 });
+// Choix du CV dans une opportunité, et boutons « Ouvrir » (opportunité, fiche d'entretien, Mes CV)
+$('#modal').addEventListener('change', async e => {
+  const s = e.target; if (!s.matches?.('[data-cv]')) return;
+  let v = s.value;
+  if (v === '#newcv'){ s.value = s.dataset.cur; v = await addCvFile(await pickFile()) ?? s.dataset.cur; }
+  if (s.isConnected) s.parentElement.innerHTML = cvPick(v);
+});
+$('#modal').addEventListener('click', e => { const b = e.target.closest('[data-cv-open]'); if (b && !b.disabled) openCv(b.dataset.cvOpen); });
 $('#modal').addEventListener('focusin', e => { if (e.target.dataset?.optKind) e.target.dataset.prev = e.target.value; });
 $('#modalBg').addEventListener('click', e => { if (e.target.id === 'modalBg' || e.target.closest('[data-close]')) closeModal(); });
 document.addEventListener('keydown', e => {
